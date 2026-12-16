@@ -13,7 +13,7 @@ import mrcfile
 import ncempy.io.dm as dm
 from torch.utils.data import Dataset
 import torchvision.transforms.v2 as T
-from Utils.Utils import torch_zscore_normalize, idxreturn
+from Utils.Utils import torch_zscore_normalize, idxreturn, dm4_sequences
 
 def _list_tifs(d):
     return sorted(f for f in os.listdir(d) if f.lower().endswith(('.tif', '.tiff')))
@@ -283,18 +283,12 @@ class TestLoader_large_dm4(Dataset):
         self.image_dir = image_dir
         self.frame_num = frame_num
         
-        self.sequences = []  
-        self.image_list = [] 
-        
-        seq_idx = 0
-        for root, _, files in sorted(os.walk(image_dir)):
-            dm4_files = sorted([f for f in files if f.endswith('.dm4')])
-            if dm4_files:
-                self.sequences.append((root, dm4_files))
-                for local_idx, f in enumerate(dm4_files):
-                    self.image_list.append((seq_idx, local_idx, os.path.join(root, f)))
-                seq_idx += 1
-                
+        # one sequence per movie; Gatan's Hour/Minute/Second folders are joined, so the frame window
+        # crosses the 1-second folder boundaries instead of being mirrored at every folder edge
+        self.sequences = list(dm4_sequences(image_dir).values())
+        self.image_list = [(seq_idx, local_idx, fpath) for seq_idx, files in enumerate(self.sequences)
+                           for local_idx, fpath in enumerate(files)]
+
         self.total_length = len(self.image_list)
 
         if subset is not None:
@@ -319,8 +313,8 @@ class TestLoader_large_dm4(Dataset):
 
     def __getitem__(self, idx):
         seq_idx, local_idx, fpath = self.image_list[idx]
-        root, dm4_files = self.sequences[seq_idx]
-        
+        dm4_files = self.sequences[seq_idx]
+
         idx_list = idxreturn(local_idx, len(dm4_files), frame_num=self.frame_num)
         
         first = True
@@ -331,9 +325,9 @@ class TestLoader_large_dm4(Dataset):
         img_name = img_name.replace('/', '_').replace('\\', '_')
 
         for neighbor_idx in idx_list:
-            fname = dm4_files[neighbor_idx]
-            neighbor_fpath = os.path.join(root, fname)
-            
+            neighbor_fpath = dm4_files[neighbor_idx]
+            fname = os.path.basename(neighbor_fpath)
+
             try:
                 dm_obj = dm.fileDM(neighbor_fpath)
                 img_data = dm_obj.getDataset(0)

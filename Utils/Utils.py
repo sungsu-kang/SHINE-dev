@@ -1,4 +1,6 @@
 from functools import lru_cache
+import os
+import re
 import torch
 import numpy as np
 import torch.fft
@@ -14,6 +16,28 @@ def idxreturn(idx, stack_num, frame_num):
     if idx < half:
         return [idx+abs(i) for i in range(-half, half+1)]
     return [idx+i for i in range(-half, half+1)]
+
+_GATAN_TIME_DIR = re.compile(r'^(Hour|Minute|Second)_\d+$')
+
+def dm4_sequences(image_dir):
+    """Group the .dm4 files below image_dir into continuous movies: {movie key: [absolute paths in time order]}.
+
+    Gatan's Hour_HH/Minute_MM/Second_SS folders split one movie into 1-second folders, so those
+    folder levels are dropped from the key and their files join one sequence (sorted by relative
+    path, which is time order because all the numbers are zero-padded). Other folders stay separate
+    movies, so a parent folder holding several acquisitions is not stitched together.
+    """
+    seqs = {}
+    for root, _, files in os.walk(image_dir):
+        dm4s = [f for f in files if f.endswith('.dm4')]
+        if not dm4s:
+            continue
+        parts = os.path.normpath(os.path.relpath(root, image_dir)).split(os.sep)
+        while parts and _GATAN_TIME_DIR.match(parts[-1]):
+            parts.pop()
+        key = os.path.join(*parts) if parts else '.'
+        seqs.setdefault(key, []).extend(os.path.join(root, f) for f in dm4s)
+    return {k: sorted(v, key=lambda p: os.path.relpath(p, image_dir)) for k, v in sorted(seqs.items())}
 
 @lru_cache(maxsize=8)
 def _disk(radius):

@@ -9,8 +9,7 @@ import mrcfile
 import cv2 as cv
 from tqdm import tqdm
 import ncempy.io.dm as dm
-from collections import defaultdict
-from Utils.Utils import idxreturn
+from Utils.Utils import idxreturn, dm4_sequences
 
 def data_aug(img, mode=0):
     if mode == 0:
@@ -246,17 +245,14 @@ def generate_patch_dm4_frames(img_dir, gain_dir, save_dir, patch_size, stride, a
     multiprocessing.freeze_support()
     pool = multiprocessing.Pool(processes=processor_num)
     
-    # 1. Recursive search for all .dm4 files
-    all_files = glob.glob(os.path.join(src_dir, '**', '*.dm4'), recursive=True)
-    
+    # 1. All .dm4 files below src_dir, grouped into movies (Gatan's Hour/Minute/Second folders are
+    #    joined into one time series; other folders stay separate)
+    files_by_dir = dm4_sequences(src_dir)
+    all_files = [f for f_list in files_by_dir.values() for f in f_list]
+
     if not all_files:
         print(f"No .dm4 files found in {src_dir} or its subdirectories.")
         return
-
-    # 2. Group files by subdirectory to prevent mixing different time-series
-    files_by_dir = defaultdict(list)
-    for f in all_files:
-        files_by_dir[os.path.dirname(f)].append(f)
 
     input_args = []
     
@@ -273,15 +269,11 @@ def generate_patch_dm4_frames(img_dir, gain_dir, save_dir, patch_size, stride, a
 
     # 3. Process each subdirectory independently
     for d, f_list in files_by_dir.items():
-        f_list.sort() # Ensure temporal order within this specific folder
-        
-        # Use the folder name to distinguish patches in the save directory
-        folder_name = os.path.basename(d)
-        if not folder_name: 
-            folder_name = "root"
+        # the movie's relative path names its patches (file_num is unique within a movie)
+        folder_name = "root" if d == '.' else d.replace('/', '_').replace('\\', '_')
 
         for file_num in range(len(f_list)):
-            # idxreturn works safely within the length of THIS folder only
+            # the window is mirrored only at the ends of the whole movie
             idx_list = idxreturn(file_num, len(f_list), frames)
             
             input_args.append((
@@ -299,7 +291,7 @@ def generate_patch_dm4_frames(img_dir, gain_dir, save_dir, patch_size, stride, a
                 ratio
             ))
     
-    print(f"Generating patches from {len(all_files)} DM4 files across {len(files_by_dir)} folders...")
+    print(f"Generating patches from {len(all_files)} DM4 files in {len(files_by_dir)} movie(s)...")
     with tqdm(total=len(input_args)) as pbar:
         for _ in pool.imap_unordered(map_function_dm4_frames, input_args):
             pbar.update()
