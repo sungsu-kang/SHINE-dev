@@ -54,6 +54,8 @@ class TEM_denoiser_main(pl.LightningModule):
                 muon_lr=0.02,
                 muon_momentum=0.95):
         super(TEM_denoiser_main, self).__init__()
+        # record the settings in hparams.yaml and in every checkpoint (not the network or the datasets)
+        self.save_hyperparameters(ignore=['network', 'trainset', 'validationset', 'testset'])
         self.frame_num=frame_num
         self.prepare_data_per_node=False
         self.save_folder=save_folder

@@ -242,7 +242,8 @@ def cli_main():
     )
     
     logger = TensorBoardLogger(args.common_path, name=full_folder, version=args.version_folder_name, max_queue=100)
-    
+    logger.log_hyperparams(vars(args))  # the full command line (paths, file_type, patch settings) in hparams.yaml
+
     if platform == "darwin":
         trainer = pl.Trainer(default_root_dir=full_folder+'/checkpoint', precision=args.precision, accelerator='mps',
                             callbacks=checkpoint_callback, num_sanity_val_steps=2,
